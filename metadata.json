@@ -1,0 +1,6 @@
+{
+  "name": "OmniRouter",
+  "description": "Unified AI API key provider and multi-model gateway aggregating leading models behind one OpenAI-compatible endpoint.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

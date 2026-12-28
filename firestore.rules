@@ -1,0 +1,254 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Entity validation blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'plan', 'creditsUsd', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'plan', 'creditsUsd', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.plan in ['free', 'pro', 'enterprise']
+        && data.creditsUsd is number && data.creditsUsd >= 0 && data.creditsUsd <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApiKey(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'keyPrefix', 'keyHash', 'status',
+          'creditLimitUsd', 'totalRequests', 'totalTokens', 'totalSpendUsd',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'keyPrefix', 'keyHash', 'status',
+          'creditLimitUsd', 'totalRequests', 'totalTokens', 'totalSpendUsd',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.keyPrefix is string && data.keyPrefix.size() >= 8 && data.keyPrefix.size() <= 40
+        && data.keyHash is string && data.keyHash.size() == 64 && data.keyHash.matches('^[a-f0-9]{64}$')
+        && data.status in ['active', 'revoked']
+        && data.creditLimitUsd is number && data.creditLimitUsd >= 0 && data.creditLimitUsd <= 100000
+        && data.totalRequests is number && data.totalRequests >= 0
+        && data.totalTokens is number && data.totalTokens >= 0
+        && data.totalSpendUsd is number && data.totalSpendUsd >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsageLog(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'apiKeyId', 'apiKeyPrefix', 'modelId', 'provider',
+          'promptTokens', 'completionTokens', 'totalTokens', 'costUsd',
+          'latencyMs', 'statusCode', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'apiKeyId', 'apiKeyPrefix', 'modelId', 'provider',
+          'promptTokens', 'completionTokens', 'totalTokens', 'costUsd',
+          'latencyMs', 'statusCode', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.apiKeyId)
+        && data.apiKeyPrefix is string && data.apiKeyPrefix.size() >= 4 && data.apiKeyPrefix.size() <= 40
+        && data.modelId is string && data.modelId.size() >= 1 && data.modelId.size() <= 120
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 60
+        && data.promptTokens is number && data.promptTokens >= 0
+        && data.completionTokens is number && data.completionTokens >= 0
+        && data.totalTokens is number && data.totalTokens >= 0
+        && data.costUsd is number && data.costUsd >= 0 && data.costUsd <= 1000
+        && data.latencyMs is number && data.latencyMs >= 0 && data.latencyMs <= 600000
+        && data.statusCode is number && data.statusCode >= 100 && data.statusCode <= 599
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlaygroundThread(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'modelId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'modelId', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.modelId is string && data.modelId.size() >= 1 && data.modelId.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlaygroundMessage(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'role', 'content', 'modelId', 'tokens', 'latencyMs', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'role', 'content', 'modelId', 'tokens', 'latencyMs', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.role in ['user', 'assistant', 'system']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 20000
+        && data.modelId is string && data.modelId.size() >= 1 && data.modelId.size() <= 120
+        && data.tokens is number && data.tokens >= 0
+        && data.latencyMs is number && data.latencyMs >= 0
+        && data.createdAt is timestamp;
+    }
+
+    // PII-isolated user profile documents
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().plan == 'free'
+        && incoming().creditsUsd == 10
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().plan == existing().plan
+        && incoming().creditsUsd == existing().creditsUsd
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // API Keys collection (stores SHA-256 hash only)
+    match /apiKeys/{keyId} {
+      allow get: if isSignedIn() && isValidId(keyId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(keyId)
+        && isValidApiKey(incoming())
+        && incoming().id == keyId
+        && incoming().status == 'active'
+        && incoming().totalRequests == 0
+        && incoming().totalTokens == 0
+        && incoming().totalSpendUsd == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(keyId)
+        && isValidApiKey(incoming())
+        && existing().ownerId == request.auth.uid
+        && existing().status == 'active'
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().keyPrefix == existing().keyPrefix
+        && incoming().keyHash == existing().keyHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Rename or adjust credit limit
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'creditLimitUsd', 'updatedAt'])
+          // Action: Revoke key (terminal transition)
+          || (incoming().status == 'revoked' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          // Action: Record usage counters
+          || (
+            incoming().totalRequests >= existing().totalRequests
+            && incoming().totalTokens >= existing().totalTokens
+            && incoming().totalSpendUsd >= existing().totalSpendUsd
+            && incoming().diff(existing()).affectedKeys().hasOnly(['totalRequests', 'totalTokens', 'totalSpendUsd', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(keyId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Immutable API request logs
+    match /usageLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(logId)
+        && isValidUsageLog(incoming())
+        && incoming().id == logId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Playground conversation threads
+    match /playgroundThreads/{threadId} {
+      allow get: if isSignedIn() && isValidId(threadId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(threadId)
+        && isValidPlaygroundThread(incoming())
+        && incoming().id == threadId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(threadId)
+        && isValidPlaygroundThread(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'modelId', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(threadId) && existing().ownerId == request.auth.uid;
+
+      // Messages subcollection protected by parent Master Gate
+      match /messages/{messageId} {
+        allow get: if isSignedIn()
+          && isValidId(threadId)
+          && isValidId(messageId)
+          && exists(/databases/$(database)/documents/playgroundThreads/$(threadId))
+          && get(/databases/$(database)/documents/playgroundThreads/$(threadId)).data.ownerId == request.auth.uid;
+        allow list: if isSignedIn()
+          && exists(/databases/$(database)/documents/playgroundThreads/$(threadId))
+          && get(/databases/$(database)/documents/playgroundThreads/$(threadId)).data.ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(threadId)
+          && isValidId(messageId)
+          && isValidPlaygroundMessage(incoming())
+          && incoming().id == messageId
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/playgroundThreads/$(threadId))
+          && get(/databases/$(database)/documents/playgroundThreads/$(threadId)).data.ownerId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isVerified()
+          && isValidId(threadId)
+          && isValidId(messageId)
+          && exists(/databases/$(database)/documents/playgroundThreads/$(threadId))
+          && get(/databases/$(database)/documents/playgroundThreads/$(threadId)).data.ownerId == request.auth.uid;
+      }
+    }
+  }
+}
